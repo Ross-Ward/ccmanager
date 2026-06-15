@@ -1,7 +1,12 @@
-//! Formats a [`StatusLinePayload`] into the single ANSI-colored status line.
+//! Formats a [`StatusLinePayload`] into the ANSI-colored status line(s).
 
-use crate::git;
-use crate::payload::{ContextWindowInfo, CostInfo, EffortInfo, EffortLevel, StatusLinePayload};
+use crate::backlog::{self, Backlog};
+use crate::git::{self, GitStatus};
+use crate::links;
+use crate::payload::{
+    ContextWindowInfo, CostInfo, EffortInfo, EffortLevel, PullRequestInfo, ReviewState,
+    StatusLinePayload,
+};
 
 /// ANSI color codes used by the status line.
 pub mod ansi {
@@ -41,13 +46,16 @@ fn separator() -> String {
 
 pub fn format_status_line(payload: &StatusLinePayload) -> String {
     let separator = separator();
+    // Read git once and share it between both rows (avoids a second shell-out).
+    let git_status = git::read(&payload.workspace.current_dir);
     let mut out = String::new();
 
+    // Row 1: the metrics line (unchanged).
     out.push_str(&render_model_info(payload));
     out.push_str(&separator);
     out.push_str(&render_context_info(&payload.context_window));
     out.push_str(&separator);
-    out.push_str(&render_directory_info(payload));
+    out.push_str(&render_directory_info(payload, git_status.as_ref()));
     out.push_str(&separator);
     out.push_str(&render_duration(payload.cost.total_duration_ms));
 
@@ -56,7 +64,122 @@ pub fn format_status_line(payload: &StatusLinePayload) -> String {
         out.push_str(&render_session_lines(&payload.cost));
     }
 
+    // Row 2: backlog progress + clickable pills + cost (printed only if non-empty).
+    let branch = git_status.as_ref().map(|status| status.branch.as_str());
+    if let Some(row) = render_buttons_row(payload, branch) {
+        out.push('\n');
+        out.push_str(&row);
+    }
+
     out
+}
+
+/// Builds the second status row: `<backlog> | ▕repo↗▏ ▕PR #n↗▏ ▕branch↗▏ ▕+PR↗▏  $cost`.
+/// Each element appears only when its data exists; returns `None` if the whole
+/// row would be empty.
+fn render_buttons_row(payload: &StatusLinePayload, branch: Option<&str>) -> Option<String> {
+    let mut segments: Vec<String> = Vec::new();
+
+    if let Some(progress) = backlog::resolve(payload) {
+        segments.push(render_backlog(&progress));
+    }
+
+    let mut pills: Vec<String> = Vec::new();
+    if let Some(repo) = &payload.workspace.repo {
+        pills.push(render_pill("repo", &links::repo_url(repo), ansi::CYAN.to_string()));
+        if let Some(branch) = branch {
+            pills.push(render_pill(
+                branch,
+                &links::branch_url(repo, branch),
+                ansi::fg(ansi::BLUE),
+            ));
+            pills.push(render_pill(
+                "+PR",
+                &links::new_pr_url(repo, branch),
+                ansi::GREEN.to_string(),
+            ));
+        }
+    }
+    if let Some(pr) = &payload.pr {
+        // Insert the PR pill right after the repo pill (before branch), if present.
+        let position = if payload.workspace.repo.is_some() { 1 } else { 0 };
+        pills.insert(position.min(pills.len()), render_pr_pill(pr));
+    }
+    if !pills.is_empty() {
+        segments.push(pills.join(" "));
+    }
+
+    let cost = render_cost(payload.cost.total_cost_usd);
+    if let Some(cost) = cost {
+        segments.push(cost);
+    }
+
+    if segments.is_empty() {
+        None
+    } else {
+        Some(segments.join(&separator()))
+    }
+}
+
+/// `▓▓▓░░ done/total · current` — a compact 5-cell progress bar.
+fn render_backlog(backlog: &Backlog) -> String {
+    const CELLS: usize = 5;
+    let filled = if backlog.total == 0 {
+        0
+    } else {
+        // Round to nearest cell.
+        (backlog.done * CELLS + backlog.total / 2) / backlog.total
+    }
+    .min(CELLS);
+    let bar = "▓".repeat(filled) + &"░".repeat(CELLS - filled);
+
+    let mut text = format!("{} {}/{}", bar, backlog.done, backlog.total);
+    if let Some(current) = &backlog.current {
+        text += &format!(" · {}", truncate(current, 40));
+    }
+    ansi::color(ansi::DIM, &text)
+}
+
+/// `$X.XX`, dimmed. `None` when the (estimated) cost is zero.
+fn render_cost(total_cost_usd: f64) -> Option<String> {
+    if total_cost_usd <= 0.0 {
+        return None;
+    }
+    Some(ansi::color(ansi::DIM, &format!("${total_cost_usd:.2}")))
+}
+
+/// A clickable bracket-pill: `▕ <colored, hyperlinked label>↗ ▏`.
+fn render_pill(label: &str, url: &str, color: String) -> String {
+    let inner = ansi::color(&color, &format!("{label}↗"));
+    let link = links::osc8(url, &inner);
+    format!(
+        "{dim}▕{reset} {link} {dim}▏{reset}",
+        dim = ansi::DIM,
+        reset = ansi::RESET,
+        link = link,
+    )
+}
+
+/// The PR pill, colored by review state (approved=green, changes=red,
+/// pending=yellow, draft/none=dim).
+fn render_pr_pill(pr: &PullRequestInfo) -> String {
+    let color = match pr.review_state {
+        Some(ReviewState::Approved) => ansi::GREEN.to_string(),
+        Some(ReviewState::ChangesRequested) => ansi::RED.to_string(),
+        Some(ReviewState::Pending) => ansi::YELLOW.to_string(),
+        Some(ReviewState::Draft) | None => ansi::DIM.to_string(),
+    };
+    render_pill(&format!("PR #{}", pr.number), &pr.url, color)
+}
+
+/// Truncates `text` to at most `max` chars, appending `…` when shortened.
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+        format!("{kept}…")
+    }
 }
 
 fn render_model_info(payload: &StatusLinePayload) -> String {
@@ -145,10 +268,10 @@ fn render_context_stats(context_window: &ContextWindowInfo) -> String {
     ansi::color(ansi::DIM, &stats)
 }
 
-fn render_directory_info(payload: &StatusLinePayload) -> String {
+fn render_directory_info(payload: &StatusLinePayload, git_status: Option<&GitStatus>) -> String {
     let mut directory_info = String::new();
 
-    if let Some(git_status) = git::read(&payload.workspace.current_dir) {
+    if let Some(git_status) = git_status {
         directory_info += &format!(
             "{} {} @ ",
             render_git_changes(git_status.lines_added, git_status.lines_removed),
@@ -232,6 +355,56 @@ mod tests {
         assert_eq!(format_tokens(1000), "1k");
         assert_eq!(format_tokens(200_000), "200k");
         assert_eq!(format_tokens(12_345), "12.3k");
+    }
+
+    #[test]
+    fn pill_is_clickable_and_bracketed() {
+        let pill = render_pill("repo", "https://example.com", ansi::CYAN.to_string());
+        // Carries the OSC 8 hyperlink to the URL...
+        assert!(pill.contains("\u{1b}]8;;https://example.com\u{1b}\\"));
+        // ...wraps the label with the ↗ marker, and uses bracket glyphs.
+        assert!(pill.contains("repo↗"));
+        assert!(pill.contains('▕') && pill.contains('▏'));
+    }
+
+    #[test]
+    fn pr_pill_colors_by_review_state() {
+        let pr = |state| PullRequestInfo {
+            number: 42,
+            url: "https://example.com/pull/42".into(),
+            review_state: state,
+        };
+        assert!(render_pr_pill(&pr(Some(ReviewState::Approved))).contains(ansi::GREEN));
+        assert!(render_pr_pill(&pr(Some(ReviewState::ChangesRequested))).contains(ansi::RED));
+        assert!(render_pr_pill(&pr(Some(ReviewState::Pending))).contains(ansi::YELLOW));
+        assert!(render_pr_pill(&pr(None)).contains("PR #42↗"));
+    }
+
+    #[test]
+    fn backlog_bar_rounds_to_five_cells() {
+        let b = Backlog {
+            done: 3,
+            total: 4,
+            current: Some("Add buttons".into()),
+        };
+        let rendered = render_backlog(&b);
+        // 3/4 of 5 cells = 3.75 -> rounds to 4 filled.
+        assert_eq!(rendered.matches('▓').count(), 4);
+        assert_eq!(rendered.matches('░').count(), 1);
+        assert!(rendered.contains("3/4"));
+        assert!(rendered.contains("Add buttons"));
+    }
+
+    #[test]
+    fn cost_omitted_when_zero() {
+        assert!(render_cost(0.0).is_none());
+        assert!(render_cost(0.42).unwrap().contains("$0.42"));
+    }
+
+    #[test]
+    fn truncate_adds_ellipsis() {
+        assert_eq!(truncate("short", 40), "short");
+        assert_eq!(truncate("abcdef", 4), "abc…");
     }
 
     #[test]

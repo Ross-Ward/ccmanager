@@ -10,6 +10,9 @@ use serde::Deserialize;
 /// Root payload delivered to a status line command via stdin.
 #[derive(Deserialize)]
 pub struct StatusLinePayload {
+    /// Stable id for the current session; keys the live todo store on disk.
+    #[serde(default)]
+    pub session_id: String,
     pub model: ModelInfo,
     pub workspace: WorkspaceInfo,
     #[serde(default)]
@@ -22,6 +25,9 @@ pub struct StatusLinePayload {
     /// Active agent; absent unless running with `--agent` or agent settings.
     #[serde(default)]
     pub agent: Option<AgentInfo>,
+    /// Open pull request for the current branch; absent until one is found.
+    #[serde(default)]
+    pub pr: Option<PullRequestInfo>,
     /// Active worktree; present only during `--worktree` sessions.
     #[serde(default)]
     pub worktree: Option<WorktreeInfo>,
@@ -37,11 +43,48 @@ pub struct ModelInfo {
 #[derive(Deserialize)]
 pub struct WorkspaceInfo {
     pub current_dir: String,
+    /// Project root; absent on older clients. Preferred dir for the project backlog.
+    #[serde(default)]
+    pub project_dir: Option<String>,
+    /// Repository identity from the `origin` remote; absent outside git/origin.
+    #[serde(default)]
+    pub repo: Option<RepoInfo>,
+}
+
+/// Repository identity parsed from the `origin` remote (`workspace.repo`).
+#[derive(Deserialize)]
+pub struct RepoInfo {
+    pub host: String,
+    pub owner: String,
+    pub name: String,
+}
+
+/// Open pull request for the current branch (`pr`).
+#[derive(Deserialize)]
+pub struct PullRequestInfo {
+    pub number: i64,
+    pub url: String,
+    /// Review status; may be absent even when the PR is present.
+    #[serde(default)]
+    pub review_state: Option<ReviewState>,
+}
+
+/// Review status of the open pull request reported by `pr.review_state`.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewState {
+    Approved,
+    Pending,
+    ChangesRequested,
+    Draft,
 }
 
 /// Session cost and activity metrics (`cost`).
 #[derive(Deserialize, Default)]
 pub struct CostInfo {
+    /// Estimated session cost in USD, computed client-side (may be ~0 on a subscription).
+    #[serde(default)]
+    pub total_cost_usd: f64,
     #[serde(default)]
     pub total_duration_ms: i64,
     #[serde(default)]

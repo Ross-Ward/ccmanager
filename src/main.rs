@@ -1,6 +1,8 @@
 use std::process::ExitCode;
 
+mod backlog;
 mod git;
+mod links;
 mod payload;
 mod render;
 mod statusline;
