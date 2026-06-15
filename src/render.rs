@@ -141,7 +141,9 @@ fn render_backlog(backlog: &Backlog) -> String {
 
     let mut text = format!("{} {}/{}", bar, backlog.done, backlog.total);
     if let Some(current) = &backlog.current {
-        text += &format!(" · {}", truncate(current, 40));
+        // Strip markdown emphasis so the status line doesn't show literal `**`/backticks.
+        let clean = current.replace("**", "").replace('`', "");
+        text += &format!(" · {}", truncate(clean.trim(), 40));
     }
     ansi::color(ansi::DIM, &text)
 }
@@ -399,6 +401,19 @@ mod tests {
         assert_eq!(rendered.matches('░').count(), 1);
         assert!(rendered.contains("3/4"));
         assert!(rendered.contains("Add buttons"));
+    }
+
+    #[test]
+    fn backlog_strips_markdown_emphasis() {
+        let b = Backlog {
+            done: 0,
+            total: 3,
+            current: Some("**Infotech** — rotate `key`".into()),
+        };
+        let rendered = render_backlog(&b);
+        assert!(!rendered.contains("**"));
+        assert!(!rendered.contains('`'));
+        assert!(rendered.contains("Infotech — rotate key"));
     }
 
     #[test]
