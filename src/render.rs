@@ -86,7 +86,11 @@ fn render_buttons_row(payload: &StatusLinePayload, branch: Option<&str>) -> Opti
 
     let mut pills: Vec<String> = Vec::new();
     if let Some(repo) = &payload.workspace.repo {
-        pills.push(render_pill("repo", &links::repo_url(repo), ansi::CYAN.to_string()));
+        pills.push(render_pill(
+            "repo",
+            &links::repo_url(repo),
+            ansi::CYAN.to_string(),
+        ));
         if let Some(branch) = branch {
             pills.push(render_pill(
                 branch,
@@ -102,7 +106,11 @@ fn render_buttons_row(payload: &StatusLinePayload, branch: Option<&str>) -> Opti
     }
     if let Some(pr) = &payload.pr {
         // Insert the PR pill right after the repo pill (before branch), if present.
-        let position = if payload.workspace.repo.is_some() { 1 } else { 0 };
+        let position = if payload.workspace.repo.is_some() {
+            1
+        } else {
+            0
+        };
         pills.insert(position.min(pills.len()), render_pr_pill(pr));
     }
     if !pills.is_empty() {

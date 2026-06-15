@@ -2,8 +2,13 @@
 name = "claude-code-manager"
 version = "0.1.0"
 edition = "2021"
-description = "Manage Claude Code configuration. Renders the Claude Code status line."
+description = "A fast Rust status line for Claude Code: model, context bar, git, backlog progress, and clickable repo/PR buttons."
+authors = ["Ross Ward"]
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/Ross-Ward/ccmanager"
+keywords = ["claude-code", "statusline", "cli", "terminal", "git"]
+categories = ["command-line-utilities"]
 
 [[bin]]
 name = "ccmanager"

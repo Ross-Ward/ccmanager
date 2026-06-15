@@ -139,7 +139,9 @@ fn count_plan(text: &str) -> Option<Backlog> {
 /// Returns `Some(true)` for a checked box, `Some(false)` for unchecked, `None`
 /// if `line` is not a `- [ ]` / `- [x]` checkbox item.
 fn checkbox_mark(line: &str) -> Option<bool> {
-    let body = line.strip_prefix("- [").or_else(|| line.strip_prefix("* ["))?;
+    let body = line
+        .strip_prefix("- [")
+        .or_else(|| line.strip_prefix("* ["))?;
     let mut chars = body.chars();
     let mark = chars.next()?;
     if chars.next()? != ']' {
