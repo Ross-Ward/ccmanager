@@ -132,13 +132,11 @@ fn render_buttons_row(payload: &StatusLinePayload, branch: Option<&str>) -> Opti
 /// `▓▓▓░░ done/total · current` — a compact 5-cell progress bar.
 fn render_backlog(backlog: &Backlog) -> String {
     const CELLS: usize = 5;
-    let filled = if backlog.total == 0 {
-        0
-    } else {
-        // Round to nearest cell.
-        (backlog.done * CELLS + backlog.total / 2) / backlog.total
-    }
-    .min(CELLS);
+    // Round to the nearest cell; `checked_div` yields `None` for an empty backlog.
+    let filled = (backlog.done * CELLS + backlog.total / 2)
+        .checked_div(backlog.total)
+        .unwrap_or(0)
+        .min(CELLS);
     let bar = "▓".repeat(filled) + &"░".repeat(CELLS - filled);
 
     let mut text = format!("{} {}/{}", bar, backlog.done, backlog.total);
