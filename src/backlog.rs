@@ -3,7 +3,8 @@
 //! Two sources, tried in order:
 //!   1. The live Claude Code todo list for the current session
 //!      (`~/.claude/todos/{session_id}-agent-{session_id}.json`).
-//!   2. The current project's `PLAN.md` (then `TODO.md`) checkbox progress.
+//!   2. The current project's `BACKLOG.md`, then `PLAN.md`, then `TODO.md`
+//!      checkbox progress (first file with checkboxes wins).
 //!
 //! The parsing helpers (`parse_todos`, `count_plan`) take `&str` so they are
 //! unit-testable without touching disk.
@@ -89,9 +90,10 @@ fn parse_todos(text: &str) -> Option<Backlog> {
     })
 }
 
-/// Reads `PLAN.md` then `TODO.md` from `dir` and counts checkbox progress.
+/// Reads `BACKLOG.md`, then `PLAN.md`, then `TODO.md` from `dir` and counts
+/// checkbox progress (first file that has any checkboxes wins).
 fn read_plan_progress(dir: &str) -> Option<Backlog> {
-    for name in ["PLAN.md", "TODO.md"] {
+    for name in ["BACKLOG.md", "PLAN.md", "TODO.md"] {
         let path = PathBuf::from(dir).join(name);
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Some(backlog) = count_plan(&text) {

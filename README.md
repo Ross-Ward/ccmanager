@@ -28,7 +28,8 @@ Opus 4.8 - max - Explore | ▰▰▰▱▱▱▱▱▱▱ 35% - 350k/1000k | +12
 1. **Backlog** — a 5-cell progress bar `▓▓▓░░ done/total · current`. Source: the
    **live Claude Code todo list** for the session
    (`~/.claude/todos/<session_id>-agent-<session_id>.json`), falling back to the
-   **current project's `PLAN.md`/`TODO.md`** checkbox progress (`- [x]`/`- [ ]`).
+   **current project's `BACKLOG.md` → `PLAN.md` → `TODO.md`** checkbox progress
+   (`- [x]`/`- [ ]`; first file with checkboxes wins).
 2. **Buttons** — bracket-pill **clickable hyperlinks** (OSC 8). Ctrl/Cmd+click to
    open in the browser. Shown when `workspace.repo` is present:
    - `repo↗` — the repository home
